@@ -2,7 +2,7 @@
 
 Read [agents/AGENTS.md](agents/AGENTS.md) for personal rules and source locations.
 Keep portable personal skills in `agents/skills/`; the existing linker exposes
-that single source to both Codex and Cursor. Avoid agent-specific tool names
+that single source to Codex, Cursor, and Amp. Avoid agent-specific tool names
 in the game skills.
 
 # Small mobile game studio

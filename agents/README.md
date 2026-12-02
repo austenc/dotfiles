@@ -26,9 +26,15 @@ Edit skills in `skills/<name>/SKILL.md` and rules in `rules/<name>.mdc`.
 
 | Source | Symlink destinations |
 | --- | --- |
-| `skills/` | `~/.cursor/skills`, `~/.agents/skills` |
+| `skills/` | `~/.cursor/skills`, `~/.agents/skills` (Codex and Amp) |
 | `rules/` | `~/.cursor/rules` |
-| `AGENTS.md` | `${CODEX_HOME:-~/.codex}/AGENTS.md` |
+| `AGENTS.md` | `${CODEX_HOME:-~/.codex}/AGENTS.md`, `~/.config/amp/AGENTS.md` |
+
+Amp loads the rule files through an `@~/Code/dotfiles/agents/rules/*.mdc`
+mention in `AGENTS.md`. Run `amp skills list` to confirm Amp sees the skills.
+These links apply to the Amp CLI and editor extensions on this Mac. Amp orb
+threads and Puck run elsewhere and cannot read them; use the Global AGENTS.md
+and personal skills in Amp settings there.
 
 Re-running is safe. Existing files, directories, or unexpected symlinks are
 moved to a unique directory under `~/.agents/dotfiles-backup/` before linking.
@@ -41,7 +47,9 @@ precedence over it.
 
 Editor settings, credentials, built-in skills, and session state stay outside
 this repo. Copy `mcp.json.example` to `~/.cursor/mcp.json` when needed and fill
-in secrets there; do not symlink live MCP configuration.
+in secrets there; do not symlink live MCP configuration. For Amp, put the same
+server entries (without the `mcpServers` wrapper) under `amp.mcpServers` in
+`~/.config/amp/settings.json`, or add them with `amp mcp add`.
 
 ## Small mobile game skills
 
@@ -54,13 +62,14 @@ in secrets there; do not symlink live MCP configuration.
 
 These skills are plain `SKILL.md` files with no agent-specific tools or runtime
 requirements. Keep `agents/skills/` as the canonical source in this dotfiles
-repo: the existing links already expose it to Codex and Cursor. To use the
+repo: the existing links already expose it to Codex, Cursor, and Amp. To use the
 skills in a separate game repo, copy the desired skill folders into that
 project's `.agents/skills/`. Copy the game philosophy from the root
 [`AGENTS.md`](../AGENTS.md) into the game's own instructions as appropriate.
 
-Discovery locations: [Codex skills](https://developers.openai.com/codex/skills/)
-and [Cursor skills](https://cursor.com/docs/skills).
+Discovery locations: [Codex skills](https://developers.openai.com/codex/skills/),
+[Cursor skills](https://cursor.com/docs/skills), and
+[Amp skills](https://ampcode.com/docs/customize/skills).
 
 ### Focused compendium
 
