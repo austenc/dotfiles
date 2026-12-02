@@ -47,3 +47,4 @@ link_path "$SRC/skills" "$HOME/.cursor/skills" || return 1
 link_path "$SRC/rules" "$HOME/.cursor/rules" || return 1
 link_path "$SRC/skills" "$HOME/.agents/skills" || return 1
 link_path "$SRC/AGENTS.md" "${CODEX_HOME:-$HOME/.codex}/AGENTS.md" || return 1
+link_path "$SRC/AGENTS.md" "$HOME/.config/amp/AGENTS.md" || return 1
