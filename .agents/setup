@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Dotfiles scripts (setup.zsh, agents/link.zsh, zsh/) need zsh to run or syntax-check.
+if command -v zsh >/dev/null; then
+  echo "zsh already installed"
+else
+  echo "Installing zsh..."
+  start=$SECONDS
+  sudo=""
+  [ "$(id -u)" -eq 0 ] || sudo="sudo"
+  $sudo apt-get update -qq
+  $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends zsh
+  echo "Installed zsh in $((SECONDS - start))s"
+fi
