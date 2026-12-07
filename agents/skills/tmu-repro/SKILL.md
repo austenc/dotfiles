@@ -59,7 +59,7 @@ The app is served by Laravel Herd. Do not run `php artisan serve`. You may use B
 
 If the feature does not exist on Bedrock and there is no local client app, say what is missing. Do not pretend Bedrock has Oregon-only routes.
 
-Seed from the **host app** artisan (`/Users/austen/Code/bedrock` for Bedrock; `/Users/austen/Code/<client>` for a client), not by editing production-shaped rows in core’s git repo.
+Seed from the **host app** artisan, not by editing production-shaped rows in core’s git repo. Resolve the app checkout from the current workspace or an existing checkout, verifying its git remotes against `hdmastr/bedrock` or `hdmastr/<client>` (on Austen’s Mac these are usually `~/Code/bedrock` and `~/Code/<client>`). Run artisan with that app as the explicit working directory. If the checkout or local Herd site is unavailable in this environment, say what is missing; a clone alone is not a running repro site.
 
 ### 3. Seed (non-destructive)
 
