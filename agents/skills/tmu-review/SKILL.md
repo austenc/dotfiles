@@ -47,18 +47,11 @@ If neither an issue ID nor a PR URL is given, ask for one. Do not browse open PR
 2. Load the PR with `gh pr view <n> --repo <owner>/<repo> --json title,body,baseRefName,headRefName,files,commits,author,state,url,labels`.
 3. If the title/body/branch mentions `TMU-\d+`, fetch that Linear issue + comments as context. If none, review from the PR description alone.
 
-### 2. Move into the PR’s repo
+### 2. Work in the PR’s repo
 
-After the PR repo is known, call `move_agent_to_root` on the matching local checkout **before** substantive review:
+After the PR repo is known, resolve its checkout **before** substantive review. Reuse the current workspace if its git remotes match the resolved owner/repo. Otherwise look for an existing checkout (on Austen’s Mac, core is usually `~/Code/bedrock/core` and client apps are `~/Code/<client>`). Verify remotes rather than trusting the folder name. If no matching checkout is available, clone the resolved repo into a writable workspace location with `gh repo clone <owner>/<repo> <path>`. Run repository commands with that checkout as the explicit working directory.
 
-| GitHub repo (typical) | Local path |
-| --- | --- |
-| `hdmastr/core` | `/Users/austen/Code/bedrock/core` |
-| `hdmastr/<client>` (state/client app) | `/Users/austen/Code/<client>` |
-
-Examples: missouri → `~/Code/missouri`, ohio → `~/Code/ohio`. If the local folder is missing or the name does not match, ask rather than guessing.
-
-Shared standards still live in core — always read `/Users/austen/Code/bedrock/core/AGENTS.md` (and Boost under `resources/boost/`) even when reviewing a client PR. For client overrides, also follow patterns in that app (sibling files, existing override style).
+Shared standards still live in core — always read the core checkout’s `AGENTS.md` (and Boost under `resources/boost/`) even when reviewing a client PR. Look for core in the host app’s `core/` or an existing checkout; if absent, clone `hdmastr/core` separately for reference. For client overrides, also follow patterns in that app (sibling files, existing override style).
 
 ### 3. Load the diff and context
 
@@ -97,7 +90,7 @@ Skip formatting Pint or the existing style already allows. Prefer a few precise 
 
 ### 5. What to look for
 
-Read `/Users/austen/Code/bedrock/core/AGENTS.md` for the sections that match the files in the diff. Then comb for the things that show up again and again in core reviews:
+Read the resolved core checkout’s `AGENTS.md` for the sections that match the files in the diff. Then comb for the things that show up again and again in core reviews:
 
 **Behavior and domain**
 
@@ -227,18 +220,18 @@ Approving this, but I'm curious why you chose to make a new test file for Instru
 
 ### 8. Brief for the user
 
-Respond in chat **and** write an export file. Do not post anything anywhere.
+Respond in chat **and** save the full review draft for Austen to copy. Do not post it to GitHub or Linear.
 
 #### Writing comments so they're readable and pasteable
 
 - Write each comment as normal Markdown paragraphs. Put a blank line between thoughts; never hard-wrap mid-sentence (GitHub renders single newlines as line breaks).
 - Use inline backticks for code names and fenced blocks only for actual code or `suggestion` blocks.
 
-#### Export file (the paste source)
+#### Review draft (the paste source)
 
-Write the full review to `~/.cursor/tmu-reviews/<repo>-<number>.md` (e.g. `~/.cursor/tmu-reviews/core-2962.md`), overwriting any previous draft for that PR, then open it in the editor (in Cursor, `cursor-app-control` → `open_resource` with `file:///Users/austen/.cursor/tmu-reviews/<repo>-<number>.md`; elsewhere, give the path). Austen copies from this file (raw or preview) into GitHub as a starting point.
+When thread artifact documents are available (as in Amp), save the full review as a document titled `Review draft: <owner>/<repo>#<number> — <PR title>` and link it in chat. Update the existing draft for that PR rather than creating duplicates; read it before updating so Austen’s edits are preserved. Otherwise write to `~/.cache/tmu-reviews/<repo>-<number>.md` (create the directory if missing), replacing the previous draft for that PR, then open it with the available editor integration or give the absolute path. Austen copies from the document or file into GitHub as a starting point.
 
-Structure of the export file:
+Structure of the draft:
 
 ````markdown
 # Review draft: <owner>/<repo>#<n> — <PR title>
@@ -279,7 +272,7 @@ Keep the chat readable at a glance. Use this structure:
 ```markdown
 ## Suggested action: **Request changes**
 
-One or two sentences on why, for Austen. Mention the export file path.
+One or two sentences on why, for Austen. Link the review draft document or give the export file path.
 
 ## Summary comment
 

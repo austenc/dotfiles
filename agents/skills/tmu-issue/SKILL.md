@@ -62,7 +62,7 @@ Keep iterating with the user if requirements are ambiguous; do not invent produc
 
 ### 3b. UI screenshots (when applicable)
 
-When the work changes anything the user sees in the app — including Blade views, Livewire components, layouts, copy, flows, or other UI — capture browser screenshots and put them in **both** this Cursor chat **and** the GitHub PR description.
+When the work changes anything the user sees in the app — including Blade views, Livewire components, layouts, copy, flows, or other UI — capture browser screenshots and put them in **both** this chat **and** the GitHub PR description.
 
 **When to capture**
 
@@ -73,53 +73,44 @@ When the work changes anything the user sees in the app — including Blade view
 
 **Where they go**
 
-- **Cursor chat** (required). The user must see the images in the final reply.
+- **Chat** (required). The user must see the images in the final reply.
 - **GitHub PR description** (required). Add a `## Screenshots` section and upload the files with `gh pr create` / `gh pr edit` `--attach` so they render on GitHub.
-- Do **not** write screenshots into the project tree (no `.cursor-tmp/`, no PNGs under the workspace, nothing to commit).
+- Keep screenshots out of tracked source files. Use the host’s designated artifact directory when available; otherwise use a cache directory outside the repo.
 - Do **not** put screenshots in Linear.
 
-**Storage (outside the repo)**
+**Storage**
 
-1. Save under `~/.cursor/tmp/screenshots/` (create it if missing).
+1. Save in the host’s designated artifact directory (e.g. `.amp/in/artifacts/` in an Amp orb), or `~/.cache/tmu-screenshots/` otherwise. Create it if missing and resolve it to an absolute path before passing it to browser tools.
 2. Use descriptive filenames: `<topic>-<state>.png` (e.g. `cut-score-empirical.png`, `facility-login-after.png`).
 3. Treat files as ephemeral — never commit them.
 
 **Required embedding pattern (so images render in chat)**
 
-Browser `browser_take_screenshot` / Read-on-image may attach in the tool turn, but **final user-facing replies must still include Markdown with an absolute filesystem path** so the image is visible in the message itself.
+Browser tools may attach images in the tool turn, but **final user-facing replies must still embed them with Markdown** so the images are visible in the message itself.
 
-Verified Cursor chat Markdown behavior:
-
-| Source | Renders in chat? |
-|--------|------------------|
-| Absolute path: `![alt](/Users/…/shot.png)` | **Yes** |
-| Relative workspace path: `![alt](.cursor-tmp/shot.png)` | No |
-| `file://` URI: `![alt](file:///Users/…/shot.png)` | No |
-| Public `https://…` URL | Yes (optional fallback only; prefer local absolute paths) |
-
-After capturing, copy/save to the user-level dir, then in the assistant reply use **only** this form:
+Use the host’s supported local-image format: in Amp, a `file://` URI with the absolute path; in hosts that render bare absolute paths, use that path instead. For example, in Amp:
 
 ```markdown
-![Short label](/Users/austen/.cursor/tmp/screenshots/<name>.png)
+![Short label](file:///absolute/path/to/<name>.png)
 ```
 
-Never use relative paths or `file://` URIs for chat embeds.
+Never use relative paths or merely mention the screenshot filename.
 
 **How**
 
-1. Use the Cursor browser against local Bedrock at `http://bedrock.test` (start the app if it is not already running).
+1. Use the available browser tools (e.g. `agent-browser` in an Amp orb) against local Bedrock at `http://bedrock.test` (start the app if it is not already running). Follow the host’s browser guidance. If the local site is unavailable in this environment, say what is missing rather than substituting production or staging.
 2. Navigate to the affected screen(s).
 3. Take screenshot(s) with the browser screenshot tool.
-4. Save/copy each shot into `~/.cursor/tmp/screenshots/` with a descriptive name.
-5. In the **final reply**, embed each image with the absolute-path Markdown pattern above (do not only describe them in text).
+4. Save/copy each shot into the screenshot directory above with a descriptive name.
+5. In the **final reply**, embed each image with the host-supported Markdown pattern above (do not only describe them in text).
 6. When opening or updating the PR, attach the same files with `gh --attach` and reference those local paths under `## Screenshots` so GitHub rewrites them to uploaded asset URLs (see step 4). Requires `gh` 2.99+.
 7. Prefer the account that matches the feature (admin or `ACameron` when that is the right user). Do **not** put passwords in this skill, commits, PRs, or chat logs.
 
 **Auth (no secrets in the skill)**
 
-1. Prefer asking the user to log in once in the Cursor browser (Take Control / unlock, sign in, then hand control back). Reuse that session for the rest of the run.
+1. When the host supports user control of the browser, prefer asking the user to log in once there, then hand control back. Reuse that session for the rest of the run.
 2. If local env vars for UI login already exist outside the skill (e.g. shell or gitignored env), the agent may use those — never invent or hardcode credentials here.
-3. Do not assume the user’s default-browser session is available to Cursor’s browser; cookies usually do not transfer.
+3. Do not assume the user’s default-browser session is available to the agent’s browser; cookies usually do not transfer.
 4. If login is blocked and the user is unavailable, say screenshots were skipped and continue — omit `## Screenshots` from the PR rather than leaving placeholders.
 
 ### 4. Open a draft PR into `develop`
@@ -173,13 +164,13 @@ gh pr create --draft --base develop --title "TMU-123 | Add export button to repo
 - <bullet points>
 
 ## Screenshots
-![After](/Users/austen/.cursor/tmp/screenshots/export-button-after.png)
+![After](/absolute/path/to/export-button-after.png)
 
 ## Testing This PR
 - [ ] <checks>
 EOF
 )" \
-  --attach '/Users/austen/.cursor/tmp/screenshots/export-button-after.png#After'
+  --attach '/absolute/path/to/export-button-after.png#After'
 ```
 
 Skip `## Screenshots` and `--attach` when there are no UI screenshots.
@@ -197,7 +188,7 @@ After the PR exists, give the user the PR URL.
 - Merging the PR
 - Force-pushing or rewriting shared history
 - Adding Cursor / AI attribution or watermarks anywhere on GitHub
-- Writing screenshot files into the project workspace
+- Committing screenshot files
 
 ## Iteration notes
 

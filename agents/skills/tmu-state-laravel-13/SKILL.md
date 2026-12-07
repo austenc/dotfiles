@@ -12,7 +12,7 @@ description: >-
 
 Roll Bedrock's Laravel 13 merge into one state app at a time. Template: [hdmastr/arizona#22](https://github.com/hdmastr/arizona/pull/22). First follow-up: [hdmastr/arizona-cgfm#18](https://github.com/hdmastr/arizona-cgfm/pull/18).
 
-State checkouts live in `~/Code/<state>`. Each has `origin` (the state GitHub repo) and `upstream` (`git@github.com:hdmastr/bedrock.git`).
+State checkouts usually live in `~/Code/<state>` on Austen’s Mac; elsewhere use the thread’s checkout or another writable workspace location. Each needs `origin` (the state GitHub repo) and `upstream` (`hdmastr/bedrock`, via SSH or HTTPS as authenticated on this host).
 
 Do **not** use the tmu-issue `develop` / draft-PR flow. State apps branch from `main` and open a regular PR into `main`.
 
@@ -20,8 +20,8 @@ Do **not** use the tmu-issue `develop` / draft-PR flow. State apps branch from `
 
 Accept a state directory name (`arizona-cgfm`), a path, or "do the rest". Skip states that already have an open/merged TMU-1573 PR.
 
-1. `move_agent_to_root` to `/Users/austen/Code/<state>`.
-2. Confirm remotes: `origin` → `hdmastr/<state>`, `upstream` → `hdmastr/bedrock`.
+1. Resolve the state checkout: reuse the current workspace if its git remotes match `hdmastr/<state>`, otherwise find an existing checkout or clone with `gh repo clone hdmastr/<state> <path>`. Run repository commands with that checkout as the explicit working directory.
+2. Confirm remotes: `origin` → `hdmastr/<state>`, `upstream` → `hdmastr/bedrock`. If `upstream` is missing, add it using the host’s authenticated GitHub transport; if a remote points elsewhere, ask rather than changing it.
 3. Working tree must be clean (stash or ask if dirty).
 
 ## Procedure
