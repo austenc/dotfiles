@@ -33,8 +33,17 @@ Edit skills in `skills/<name>/SKILL.md` and rules in `rules/<name>.mdc`.
 Amp loads the rule files through an `@~/Code/dotfiles/agents/rules/*.mdc`
 mention in `AGENTS.md`. Run `amp skills list` to confirm Amp sees the skills.
 These links apply to the Amp CLI and editor extensions on this Mac. Amp orb
-threads and Puck run elsewhere and cannot read them; use the Global AGENTS.md
-and personal skills in Amp settings there.
+threads, the web and mobile apps, and Puck run elsewhere and cannot read them;
+they load your Amp personal skills instead. `link.zsh` runs
+`sync-amp-skills.zsh`, which mirrors `skills/` into that repository and pushes
+when something changed. Rerun it after editing a skill:
+
+```zsh
+~/Code/dotfiles/agents/sync-amp-skills.zsh
+```
+
+This repo is the source of truth: a skill created only in Amp settings is
+removed on the next sync. Use the Global AGENTS.md in Amp settings for rules.
 
 Re-running is safe. Existing files, directories, or unexpected symlinks are
 moved to a unique directory under `~/.agents/dotfiles-backup/` before linking.
