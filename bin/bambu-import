@@ -376,9 +376,9 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  bambu-filament-import --dry-run ~/Downloads/addnorth/*.json
-  bambu-filament-import --printer "Bambu Lab P2S 0.4 nozzle" file.json
-  bambu-filament-import --force --out-dir /tmp/bambu-test presets/
+  bambu-import --dry-run ~/Downloads/addnorth/*.json
+  bambu-import --printer "Bambu Lab P2S 0.4 nozzle" file.json
+  bambu-import --force --out-dir /tmp/bambu-test presets/
 """.strip(),
     )
     parser.add_argument(
