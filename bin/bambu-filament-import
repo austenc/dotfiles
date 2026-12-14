@@ -1,0 +1,574 @@
+#!/usr/bin/env python3
+"""Import vendor filament presets into Bambu Studio as AMS-visible custom filaments.
+
+macOS port of https://github.com/callecarl/bambu-filament-import
+
+Bambu Studio only lists a user filament in the AMS slot dropdown if it was created
+through Prepare → Custom Filaments → Create New. Vendor JSON files that you import
+(or drop in the user preset folder) show up in Prepare but not AMS, because they
+lack a locally computed filament_id:
+
+    filament_id = "P" + md5("<vendor> <type> <serial>@<user id>")[0:7]
+
+This script produces the same files Studio would: correct filament_id, printer-scoped
+name, collapsed H2D dual values, Generic-filled missing fields, and a .info that
+triggers cloud upload on next launch.
+
+Bambu Studio must be closed while importing (unless --dry-run or --out-dir).
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+import time
+from collections import OrderedDict
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+STUDIO_ROOT = Path.home() / "Library" / "Application Support" / "BambuStudio"
+DEFAULT_PRINTER = "Bambu Lab P2S 0.4 nozzle"
+
+FILL_FROM_GENERIC = (
+    "filament_dev_ams_drying_ams_limitations",
+    "filament_dev_ams_drying_heat_distortion_temperature",
+    "filament_dev_ams_drying_temperature",
+    "filament_dev_ams_drying_time",
+    "filament_dev_chamber_drying_bed_temperature",
+    "filament_dev_chamber_drying_time",
+    "filament_dev_drying_cooling_temperature",
+    "filament_dev_drying_softening_temperature",
+    "filament_overhang_2_4_speed",
+    "filament_overhang_3_4_speed",
+    "filament_overhang_4_4_speed",
+    "volumetric_speed_coefficients",
+)
+
+IDENTITY_KEYS = {
+    "name",
+    "filament_settings_id",
+    "filament_id",
+    "filament_vendor",
+    "filament_type",
+    "compatible_printers",
+    "from",
+    "inherits",
+    "version",
+    "instantiation",
+    "is_custom_defined",
+    "type",
+    "base_id",
+    "setting_id",
+    "filament_start_gcode",
+    "filament_end_gcode",
+    "filament_notes",
+}
+
+DROP_KEYS = (
+    "instantiation",
+    "is_custom_defined",
+    "type",
+    "base_id",
+    "setting_id",
+)
+
+
+class Colors:
+    CYAN = "\033[36m"
+    GREEN = "\033[32m"
+    YELLOW = "\033[33m"
+    RED = "\033[31m"
+    GRAY = "\033[90m"
+    RESET = "\033[0m"
+
+
+def c(text: str, color: str) -> str:
+    if not sys.stdout.isatty():
+        return text
+    return f"{color}{text}{Colors.RESET}"
+
+
+def first_value(value: Any) -> Any:
+    if isinstance(value, list):
+        return value[0] if value else None
+    return value
+
+
+def md5_hex(s: str) -> str:
+    return hashlib.md5(s.encode("utf-8")).hexdigest()
+
+
+def read_json(path: Path) -> dict[str, Any]:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def write_utf8(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+def is_empty(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, list):
+        parts = [str(v).strip() for v in value]
+    else:
+        parts = [p.strip() for p in str(value).split(",")]
+    joined = ",".join(parts).strip()
+    if joined in ("", "0", "nil"):
+        return True
+    return all(p in ("", "0") for p in parts)
+
+
+def join_values(value: Any) -> str:
+    if isinstance(value, list):
+        return ",".join(str(v) for v in value)
+    if value is None:
+        return ""
+    return str(value)
+
+
+def parse_version(value: Any) -> tuple[int, ...] | None:
+    if not value:
+        return None
+    parts: list[int] = []
+    for piece in str(value).split("."):
+        if not piece.isdigit():
+            return None
+        parts.append(int(piece))
+    return tuple(parts)
+
+
+def studio_is_running() -> bool:
+    try:
+        result = subprocess.run(
+            ["pgrep", "-x", "BambuStudio"],
+            capture_output=True,
+            check=False,
+        )
+        return result.returncode == 0
+    except FileNotFoundError:
+        return False
+
+
+def resolve_user_id(studio_root: Path) -> str:
+    user_root = studio_root / "user"
+    if not user_root.is_dir():
+        raise SystemExit(
+            f"No Bambu Studio user folder at {user_root}. "
+            "Open Studio once while logged in, then retry."
+        )
+    user_dirs = sorted(
+        p for p in user_root.iterdir() if p.is_dir() and re.fullmatch(r"\d+", p.name)
+    )
+    if len(user_dirs) != 1:
+        raise SystemExit(
+            f"Found {len(user_dirs)} user folders under {user_root} – "
+            "expected exactly one (are you logged in to Studio?)."
+        )
+    return user_dirs[0].name
+
+
+def collect_input_files(paths: list[str]) -> list[Path]:
+    files: list[Path] = []
+    for raw in paths:
+        path = Path(raw).expanduser().resolve()
+        if path.is_dir():
+            files.extend(sorted(path.glob("*.json")))
+        elif path.is_file():
+            files.append(path)
+        else:
+            raise SystemExit(f"Not found: {raw}")
+    # Deduplicate while preserving order
+    seen: set[Path] = set()
+    unique: list[Path] = []
+    for f in files:
+        if f not in seen:
+            seen.add(f)
+            unique.append(f)
+    return unique
+
+
+class SystemPresetCache:
+    def __init__(self, system_fila: Path) -> None:
+        self.system_fila = system_fila
+        self.cache: dict[str, dict[str, Any]] = {}
+
+    def resolve(self, name: str) -> dict[str, Any] | None:
+        if name in self.cache:
+            return self.cache[name]
+        path = self.system_fila / f"{name}.json"
+        if not path.is_file():
+            return None
+        data = read_json(path)
+        merged: dict[str, Any] = {}
+        inherits = data.get("inherits")
+        if inherits:
+            parent = self.resolve(str(inherits))
+            if parent:
+                merged.update(parent)
+        merged.update(data)
+        self.cache[name] = merged
+        return merged
+
+    def generic_for_type(self, filament_type: str, printer: str) -> dict[str, Any] | None:
+        pattern = f"Generic {filament_type} @*.json"
+        for candidate in sorted(self.system_fila.glob(pattern)):
+            resolved = self.resolve(candidate.stem)
+            if resolved and printer in (resolved.get("compatible_printers") or []):
+                return resolved
+        return self.resolve(f"Generic {filament_type} @base")
+
+
+def extract_serial(name: str, vendor: str, filament_type: str) -> str:
+    serial = name.split(" @", 1)[0].strip()
+    lower = serial.lower()
+    if lower.startswith(vendor.lower()):
+        serial = serial[len(vendor) :].strip()
+    if serial.lower().startswith(filament_type.lower()):
+        serial = serial[len(filament_type) :].strip()
+    serial = re.sub(r"^[\-_: ]+", "", serial)
+    if not serial:
+        serial = name.split(" @", 1)[0].strip()
+    return serial
+
+
+def build_preset(
+    src: dict[str, Any],
+    *,
+    printer: str,
+    user_id: str,
+    studio_version: str | None,
+    generic: dict[str, Any] | None,
+) -> tuple[OrderedDict[str, Any], str, str, list[str], list[str], list[str]]:
+    vendor = first_value(src.get("filament_vendor"))
+    filament_type = first_value(src.get("filament_type"))
+    if not vendor or not filament_type:
+        raise ValueError("missing filament_vendor/filament_type")
+
+    vendor = str(vendor)
+    filament_type = str(filament_type)
+    serial = extract_serial(str(src.get("name", "")), vendor, filament_type)
+    type_for_name = "PLA Aero" if filament_type == "PLA-AERO" else filament_type
+    filament_name = f"{vendor} {type_for_name} {serial}"
+    preset_name = f"{filament_name} @{printer}"
+    filament_id = "P" + md5_hex(f"{filament_name}@{user_id}")[:7]
+
+    out: OrderedDict[str, Any] = OrderedDict()
+    notes: list[str] = []
+    # compatible_printers / vendor / type are rewritten below; don't treat them as H2D pairs
+    skip_h2d_collapse = {
+        "compatible_printers",
+        "filament_vendor",
+        "filament_type",
+        "filament_settings_id",
+    }
+    for key, value in src.items():
+        if (
+            key not in skip_h2d_collapse
+            and isinstance(value, list)
+            and len(value) == 2
+            and not str(key).startswith("filament_dev_ams_drying")
+        ):
+            if value[0] != value[1]:
+                notes.append(
+                    f"{key}: differing values ({value[0]} / {value[1]}) – took the first"
+                )
+            value = [value[0]]
+        out[key] = value
+
+    out["name"] = preset_name
+    out["filament_settings_id"] = [preset_name]
+    out["filament_id"] = filament_id
+    out["filament_vendor"] = [vendor]
+    out["filament_type"] = [filament_type]
+    out["compatible_printers"] = [printer]
+    out["from"] = "User"
+    out["inherits"] = ""
+    if studio_version:
+        out["version"] = studio_version
+    for key in DROP_KEYS:
+        out.pop(key, None)
+
+    added: list[str] = []
+    filled: list[str] = []
+    if generic:
+        for key, value in generic.items():
+            if key in IDENTITY_KEYS:
+                continue
+            if key not in out:
+                out[key] = value
+                added.append(key)
+        for key in FILL_FROM_GENERIC:
+            if key in out and is_empty(out[key]) and key in generic and not is_empty(generic[key]):
+                out[key] = generic[key]
+                filled.append(key)
+    else:
+        notes.append(
+            f"no Generic {filament_type} profile found – missing fields get Studio defaults"
+        )
+
+    return out, preset_name, filament_id, notes, added, filled
+
+
+def highest_studio_version(user_base: Path) -> str | None:
+    best: tuple[int, ...] | None = None
+    best_raw: str | None = None
+    if not user_base.is_dir():
+        return None
+    for path in user_base.glob("*.json"):
+        try:
+            raw = read_json(path).get("version")
+        except (OSError, json.JSONDecodeError):
+            continue
+        parsed = parse_version(raw)
+        if parsed is None:
+            continue
+        if best is None or parsed > best:
+            best = parsed
+            best_raw = str(raw)
+    return best_raw
+
+
+def existing_filament_ids(user_base: Path) -> dict[str, str]:
+    ids: dict[str, str] = {}
+    if not user_base.is_dir():
+        return ids
+    for path in user_base.glob("*.json"):
+        try:
+            data = read_json(path)
+        except (OSError, json.JSONDecodeError):
+            continue
+        filament_id = data.get("filament_id")
+        if not filament_id:
+            continue
+        name = str(data.get("name", "")).split(" @", 1)[0]
+        ids[str(filament_id)] = name
+    return ids
+
+
+def dump_json(data: OrderedDict[str, Any]) -> str:
+    return json.dumps(data, indent=4, ensure_ascii=False) + "\n"
+
+
+def make_info(user_id: str) -> str:
+    now = int(time.time())
+    return (
+        "sync_info = create\n"
+        f"user_id = {user_id}\n"
+        "setting_id = \n"
+        "base_id = \n"
+        f"updated_time = {now}\n"
+    )
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description=(
+            "Import vendor filament JSON presets into Bambu Studio so they appear "
+            "in the AMS dropdown."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  bambu-filament-import --dry-run ~/Downloads/addnorth/*.json
+  bambu-filament-import --printer "Bambu Lab P2S 0.4 nozzle" file.json
+  bambu-filament-import --force --out-dir /tmp/bambu-test presets/
+""".strip(),
+    )
+    parser.add_argument(
+        "files",
+        nargs="+",
+        help="Vendor JSON files or directories containing them",
+    )
+    parser.add_argument(
+        "--printer",
+        default=DEFAULT_PRINTER,
+        help=f'Target printer/nozzle name Studio uses (default: "{DEFAULT_PRINTER}")',
+    )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Overwrite an existing preset with the same name (backs up first)",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Show what would be created without writing anything",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        help="Write presets here instead of the Studio user folder (for testing)",
+    )
+    parser.add_argument(
+        "--studio-root",
+        type=Path,
+        default=STUDIO_ROOT,
+        help="Override Bambu Studio Application Support root",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    files = collect_input_files(args.files)
+    if not files:
+        print(c("No JSON files found.", Colors.YELLOW))
+        return 1
+
+    studio_root = args.studio_root.expanduser().resolve()
+    user_id = resolve_user_id(studio_root)
+    user_base = studio_root / "user" / user_id / "filament" / "base"
+    system_fila = studio_root / "system" / "BBL" / "filament"
+    target_dir = args.out_dir.expanduser().resolve() if args.out_dir else user_base
+
+    if not args.dry_run and not args.out_dir and studio_is_running():
+        raise SystemExit(
+            "Bambu Studio is running. Quit it completely (check the menu bar) and run again."
+        )
+
+    if not system_fila.is_dir():
+        print(
+            c(
+                f"Warning: system filament folder missing at {system_fila}; "
+                "Generic field fill-in will be skipped.",
+                Colors.YELLOW,
+            )
+        )
+
+    cache = SystemPresetCache(system_fila)
+    studio_version = highest_studio_version(user_base)
+    existing_ids = existing_filament_ids(user_base)
+    written: list[str] = []
+    first_vendor: str | None = None
+
+    for path in files:
+        print(c(f"\n=== {path.name}", Colors.CYAN))
+        try:
+            src = read_json(path)
+        except (OSError, json.JSONDecodeError) as exc:
+            print(c(f"  SKIPPED: could not read JSON ({exc})", Colors.RED))
+            continue
+
+        vendor = first_value(src.get("filament_vendor"))
+        filament_type = first_value(src.get("filament_type"))
+        if not vendor or not filament_type:
+            print(c("  SKIPPED: missing filament_vendor/filament_type", Colors.RED))
+            continue
+        if first_vendor is None:
+            first_vendor = str(vendor)
+
+        # Vendor packs sometimes include process (print settings) files
+        if str(src.get("type", "")).lower() == "process":
+            print(c("  SKIPPED: process profile (not a filament)", Colors.YELLOW))
+            continue
+
+        generic = cache.generic_for_type(str(filament_type), args.printer)
+        try:
+            out, preset_name, filament_id, notes, added, filled = build_preset(
+                src,
+                printer=args.printer,
+                user_id=user_id,
+                studio_version=studio_version,
+                generic=generic,
+            )
+        except ValueError:
+            print(c("  SKIPPED: missing filament_vendor/filament_type", Colors.RED))
+            continue
+
+        filament_name = preset_name.split(" @", 1)[0]
+        if filament_id in existing_ids and existing_ids[filament_id] != filament_name:
+            print(
+                c(
+                    f"  SKIPPED: filament_id {filament_id} is already used by "
+                    f"'{existing_ids[filament_id]}'",
+                    Colors.RED,
+                )
+            )
+            continue
+
+        out_json = target_dir / f"{preset_name}.json"
+        out_info = target_dir / f"{preset_name}.info"
+        if out_json.exists() and not args.force:
+            print(
+                c(
+                    f"  ALREADY EXISTS: '{preset_name}' (use --force to overwrite)",
+                    Colors.YELLOW,
+                )
+            )
+            continue
+
+        print(f"  name:        {preset_name}")
+        print(f"  filament_id: {filament_id}")
+        print(
+            "  temp/bed/flow: "
+            f"{join_values(out.get('nozzle_temperature'))} / "
+            f"{join_values(out.get('hot_plate_temp'))} / "
+            f"{join_values(out.get('filament_flow_ratio'))}"
+        )
+        if added:
+            print(
+                c(
+                    f"  {len(added)} missing fields added from Generic {filament_type}",
+                    Colors.GRAY,
+                )
+            )
+        if filled:
+            print(
+                c(
+                    f"  filled from Generic {filament_type}: {', '.join(filled)}",
+                    Colors.GRAY,
+                )
+            )
+        for note in notes:
+            print(c(f"  note: {note}", Colors.YELLOW))
+
+        if args.dry_run:
+            print(c("  (dry run – nothing written)", Colors.GRAY))
+            continue
+
+        if out_json.exists():
+            bak = target_dir.parent / (
+                "_backup_import_" + datetime.now().strftime("%Y%m%d_%H%M")
+            )
+            bak.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(out_json, bak / out_json.name)
+            if out_info.exists():
+                shutil.copy2(out_info, bak / out_info.name)
+            print(c(f"  existing preset backed up to {bak}", Colors.GRAY))
+
+        target_dir.mkdir(parents=True, exist_ok=True)
+        write_utf8(out_json, dump_json(out))
+        write_utf8(out_info, make_info(user_id))
+        print(c(f"  WRITTEN -> {out_json}", Colors.GREEN))
+        written.append(preset_name)
+        existing_ids[filament_id] = filament_name
+
+    print()
+    if written:
+        vendor_label = first_vendor or "vendor"
+        print(
+            c(
+                f"{len(written)} preset(s) created. Start Bambu Studio: they are "
+                f"uploaded to the cloud and then appear in the AMS list under "
+                f"'{vendor_label}'.",
+                Colors.GREEN,
+            )
+        )
+    elif not args.dry_run:
+        print(c("Nothing written.", Colors.YELLOW))
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except BrokenPipeError:
+        sys.stderr.close()
+        raise SystemExit(0)
