@@ -38,7 +38,7 @@ function createdb() {
 function somefail() {
     if [ "$1" = "--help" ]; then
         cat <<EOF
-Usage: somefail FILE TEST
+Usage: somefail [FILE] [TEST] [--filter=PATTERN] [--parallel]
 
 This command is used to repeatedly run tests until they fail.
 Passing no arguments will run the entire test suite.
@@ -51,16 +51,35 @@ Arguments:
   TEST  (Optional) The specific test method to run. If omitted, all tests in the
         file are run.
 
+Options:
+  --filter=PATTERN  Run only tests matching PATTERN, like artisan test --filter.
+                    Tests run without --parallel unless --parallel is also given.
+  --parallel        Run tests in parallel. This is already the default without --filter.
+
 Examples:
   somefail ExampleTest.php        # Runs all tests in ExampleTest.php
   somefail ExampleTest.php testMethod  # Runs a specific test method in ExampleTest.php
+  somefail ExampleTest.php --filter=testMethod  # Runs matching tests in ExampleTest.php, not in parallel
+  somefail --filter=testMethod    # Runs matching tests in the whole suite, not in parallel
+  somefail --filter=testMethod --parallel  # Same, in parallel
 EOF
         return 0
     fi
 
+    local args=() filter="" parallel=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --parallel) parallel=1 ;;
+            --filter=*) filter="${1#--filter=}" ;;
+            --filter) filter="$2"; shift ;;
+            *) args+=("$1") ;;
+        esac
+        shift
+    done
+
     count=0
-    file=$1
-    test=$2
+    file=${args[1]}
+    test=${args[2]}
     testFile=""
 
     if [ -f "$(pwd)/tests/Feature/$file" ]; then
@@ -78,11 +97,18 @@ EOF
         parallelFlag=""
     fi
 
-    if [ -z "$test" ]; then
-        command="$testCommand $testFile $parallelFlag --stop-on-error --stop-on-failure"
+    if [ -n "$filter" ] && [ -z "$parallel" ]; then
+        parallelFlag=""
+    fi
+
+    # Options go before the file path: artisan test stops parsing options at the first argument.
+    if [ -n "$filter" ]; then
+        command="$testCommand $parallelFlag --stop-on-error --stop-on-failure --filter ${(q)filter} $testFile"
+    elif [ -z "$test" ]; then
+        command="$testCommand $parallelFlag --stop-on-error --stop-on-failure $testFile"
     else
         if [ -z "$testFile" ] || grep -q "$test" "$testFile"; then
-            command="$testCommand $testFile $parallelFlag --stop-on-error --stop-on-failure --filter '^.*::${test:-}( .*)?$'"
+            command="$testCommand $parallelFlag --stop-on-error --stop-on-failure --filter '^.*::${test:-}( .*)?$' $testFile"
         else
             echo "Test not found in the file."
             return 1
