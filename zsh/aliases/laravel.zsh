@@ -38,12 +38,15 @@ function createdb() {
 function somefail() {
     if [ "$1" = "--help" ]; then
         cat <<EOF
-Usage: somefail FILE TEST
+Usage: somefail [--no-parallel] FILE TEST
 
 This command is used to repeatedly run tests until they fail.
 Passing no arguments will run the entire test suite.
 Passing FILE or TEST arguments allows you to run a specific test file and/or test method.
 The command stops executing after the first failure.
+
+Options:
+  --no-parallel  Run artisan test without --parallel.
 
 Arguments:
   FILE  (Optional) Name of the test file within the 'tests/Feature' directory or within
@@ -54,8 +57,15 @@ Arguments:
 Examples:
   somefail ExampleTest.php        # Runs all tests in ExampleTest.php
   somefail ExampleTest.php testMethod  # Runs a specific test method in ExampleTest.php
+  somefail --no-parallel ExampleTest.php testMethod  # Same, without --parallel
 EOF
         return 0
+    fi
+
+    parallelFlag="--parallel"
+    if [ "$1" = "--no-parallel" ]; then
+        parallelFlag=""
+        shift
     fi
 
     count=0
@@ -72,7 +82,6 @@ EOF
     # Check if artisan exists in the current directory
     if [ -f "$(pwd)/artisan" ]; then
         testCommand="artisan test"
-        parallelFlag="--parallel"
     else
         testCommand="phpunit"
         parallelFlag=""
