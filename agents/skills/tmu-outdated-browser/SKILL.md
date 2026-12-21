@@ -24,11 +24,12 @@ Accept any of:
 
 Staff load the latest state DB first and say the state is ready (same pattern as Arizona).
 
-## Current status (2026-12-07)
+## Current status (2026-12-21)
 
 | State | Status |
 | --- | --- |
 | **Arizona** | High-confidence site identified: East Valley Nursing Academy `#601`. Staff reaching out. Do not re-pull AZ unless asked. |
+| **Ohio** | Main `ohio` DB + Ohio - GA4, last 90 days Sep 22 – Dec 20, 2026. Exclusive-day bar found nothing (many concurrent sites). Relaxed ranking: calendar lock + city as confidence check. Top 3 for Chrome OS 14816: Abby’s Angels `#2175`, Companions of Ashland `#1756`, Ally College `#2046`. Live host `oh.tmutest.com`. Lead / Xray / CMA not pulled unless asked. |
 | Other states | Not started. Use this skill’s method exactly. |
 
 Arizona live link: `https://az.tmutest.com/facilities/601/edit`  
@@ -37,13 +38,14 @@ Window used: last 90 days aligned with GA (Sep 8 – Dec 6, 2026 for that pull).
 
 ## Hard rules
 
-- **Source of truth** = day×event proxy with a **high confidence** bar (below). Not city share, not soft-split ranking dumps.
-- Output table columns only: `Rank | Facility | ID | Attempts (90d) | Version | Link`
+- **Source of truth** = day×event calendar lock. City is a confidence check, not the picker. Not city share, not soft-split ranking dumps.
+- Output table columns: `Rank | Facility | ID | Attempts (90d) | Version | Confidence | Link`
 - **No** soft-split / exclusive-day / est. user columns in the staff table.
 - **No** city column.
 - Live edit links: `https://{state}.tmutest.com/facilities/{id}/edit` (Arizona host prefix `az`).
-- Include a facility only when confidence is **high**. Prefer a short list (often 0–few sites) over a padded top 10.
-- Still a proxy (GA has no `facility_id`). Never claim GA proved the facility ID; say day×event high confidence.
+- Prefer a short list. Default staff ask is the **top 3 most likely** facilities, each with a confidence label.
+- Still a proxy (GA has no `facility_id`). Never claim GA proved the facility ID.
+- A facility does **not** have to be the only testing site that day. Exclusive-day remains the strongest proof when it exists (Arizona).
 
 ## Outdated floor (match app policy)
 
@@ -93,30 +95,38 @@ HAVING attempts > 0;
 
 Also compute per-facility attempt totals for the same window (for the Attempts column).
 
-### 4. High-confidence bar (required)
+### 4. Rank likely facilities and label confidence
 
-A facility is **high confidence** only if outdated GA active users land on days when it was the **sole statewide facility with attempts**, and that exclusive volume is **meaningful** (Arizona bar used: exclusive-day users **≥ 5**; `#601` had **229** across **29** exclusive days).
+**Strongest proof:** outdated GA users on days when the facility was the **sole statewide** site with attempts, and that exclusive volume is meaningful (Arizona: `#601`, 229 exclusive-day users).
 
-Reject / omit:
+**When exclusive days are rare** (Ohio: median ~8 facilities/day), still rank, but do not pretend exclusive-day certainty:
 
-- Soft-split shares from days shared with a dominant site (calendar co-occurrence ≠ proof).
-- City-only guesses (“biggest Mesa site”).
-- Facilities that only appear when soft-splitting GA users across everyone testing that day.
-- Tiny exclusive blips (e.g. 1 user on one exclusive day).
+1. **Calendar lock:** of the days the facility actually tested, what share also had the outdated GA signal? A site that tests seldom and almost only on outdated-traffic days is stronger than a site that tests constantly.
+2. **Spike-day coverage:** how many high-user outdated days the facility was present.
+3. **City check (confidence only):** pull GA City for that OS series. Raise confidence when the facility city (or a known geo alias) matches a top GA city. Lower confidence when day overlap looks good but GA city does not match. City is not the picker by itself.
+4. Drop always-on sites whose overlap is explained by testing nearly every day.
 
-Independent check (optional): GA days where the candidate had events and the dominant site did **not**. If almost all signal disappears without the dominant site, do not promote co-runners.
+Confidence labels:
 
-If nothing clears the bar, say so and show no padded list.
+- **High:** exclusive-day proof, or calendar lock plus matching GA city.
+- **Medium:** good day lock, weaker city match or shared calendar with peer sites.
+- **Low:** mostly co-occurrence with busier calendars.
+
+Return the **top 3** most likely facilities for the main outdated series, with those labels. Do not pad to 10.
+
+Reject:
+
+- City-only guesses with no day lock.
+- Soft-split dumps as the staff ranking.
+- Always-on sites promoted only because they were present on many GA days.
 
 ### 5. Staff table
 
-One row per high-confidence facility, ranked by exclusive-day strength then attempts:
+| Rank | Facility | ID | Attempts (90d) | Version | Confidence | Link |
+| --- | --- | ---: | ---: | --- | --- | --- |
+| 1 | NAME | id | n | Human-readable version | High / Medium / Low | [edit](https://{state}.tmutest.com/facilities/{id}/edit) |
 
-| Rank | Facility | ID | Attempts (90d) | Version | Link |
-| --- | --- | ---: | ---: | --- | --- |
-| 1 | NAME | id | n | Human-readable version (e.g. Chrome OS 14816 (below Chrome 111)) | [edit](https://{state}.tmutest.com/facilities/{id}/edit) |
-
-Version = the outdated GA OS/browser series used in the correlation, written human-readable.
+Version = the outdated GA OS/browser series used in the correlation, written human-readable. Use the state live host prefix (`az`, `oh`, …).
 
 ### 6. Repeat for other outdated signals
 
