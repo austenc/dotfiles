@@ -33,6 +33,7 @@
   typeset -g POWERLEVEL9K_LEFT_PROMPT_ELEMENTS=(
     dir                     # current directory
     vcs                     # git status
+    git_sha256              # branch in SHA-256 git repos, which vcs can't read
     prompt_char             # prompt symbol
   )
 
@@ -680,6 +681,15 @@
   # Type `p10k help segment` for documentation and a more sophisticated example.
   function prompt_example() {
     p10k segment -f 208 -i '⭐' -t 'hello, %n'
+  }
+
+  # gitstatusd, which powers the vcs segment, can't read SHA-256 repositories (such as
+  # hdmastr/hq-new), so vcs shows nothing there. This shows their branch with plain git instead,
+  # styled like vcs, and shows nothing in other repositories.
+  function prompt_git_sha256() {
+    [[ $(git rev-parse --show-object-format 2>/dev/null) == sha256 ]] || return
+    local branch=$(git branch --show-current 2>/dev/null)
+    p10k segment -t "%49F${(g::)POWERLEVEL9K_VCS_BRANCH_ICON}${(V)${branch:-@$(git rev-parse --short HEAD)}//\%/%%}"
   }
 
   # User-defined prompt segments may optionally provide an instant_prompt_* function. Its job
